@@ -3286,7 +3286,15 @@ window.adler?.();
 <script>
 // Nur auf der Webseite: Service Worker, Hinweis zum Ablegen auf dem Startbildschirm
 {const nav=navigator,iOS=/iP(hone|ad|od)/.test(nav.userAgent)||nav.platform==="MacIntel"&&nav.maxTouchPoints>1,app=nav.standalone||matchMedia("(display-mode: standalone)").matches,k=document.getElementById("wapp");
-if("serviceWorker"in nav)nav.serviceWorker.register("sw.js").catch(()=>{});
+// Neue Version: Beim Öffnen und bei jeder Rückkehr in die App wird nachgesehen. Ist sie geladen, wechselt die Seite von selbst,
+// aber nur auf der Startseite, nie mitten im Spiel oder Quiz. "#neu" überspringt dabei die Startanimation
+if(location.hash==="#neu")try{history.replaceState(null,"",location.pathname+"#start")}catch{}
+if("serviceWorker"in nav){const sw=nav.serviceWorker;let reg=null,da=!!sw.controller,neu=false;
+const ruhig=()=>document.body.dataset.view==="start"&&!document.getElementById("intro")&&document.getElementById("horst").hidden&&!document.querySelector(".gift"),
+wechsel=()=>{if(!ruhig())return;if(neu){neu=false;try{history.replaceState(null,"","#neu")}catch{}location.reload()}else if(da)reg?.waiting?.postMessage("los")};
+sw.addEventListener("controllerchange",()=>{if(da)neu=true;da=true;wechsel()});
+sw.register("sw.js").then(r=>{reg=r;setInterval(wechsel,1000)}).catch(()=>{});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)reg?.update().catch(()=>{})})}
 if(app)nav.storage?.persist?.().catch(()=>{});
 // iPhones können aus dem Browser heraus nicht vibrieren
 if(!nav.vibrate)document.getElementById("vib").closest("label").hidden=true;
