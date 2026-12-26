@@ -2059,7 +2059,23 @@ const bare=t=>t.replace(/\s*\((zu|to) [^)]*\)/g,"");
 const sinn=d=>d.split(/[,;](?![^(]*\))/).map(t=>[t.replace(/\s*\([^)]*\)/g,"").trim(),t.includes("(")]),
 gleich=(a,b)=>{const B=sinn(b);return sinn(a).some(([t,k])=>B.some(([u,l])=>t===u&&!(k&&l)))},
 eindeutig=n=>{const D=[];return v=>D.length<n&&!D.some(d=>gleich(d,v.d))&&D.push(v.d)};
-const qopts=(w,dir)=>{const f=v=>dir?v.d:bare(v.d),seen=new Set([f(w)]),neu=eindeutig(4);neu(w);return mix([w,...[...mix(W.filter(v=>v.lv===w.lv&&v.c===w.c)),...mix(W.filter(v=>v.lv===w.lv&&v.c!==w.c))].filter(v=>!seen.has(f(v))&&neu(v)&&seen.add(f(v))).slice(0,3)])};
+// Falsche Antworten sollen der richtigen ähnlich sehen, damit sie nicht schon an der Form zu erkennen ist: Satz bei Satz, Wort bei Wort, etwa gleich lang.
+// fern = Abstand zweier Antworttexte: Zahl der Wörter, Länge, Fragezeichen, großer Anfangsbuchstabe
+const form=t=>{t=t.replace(/\s*\([^)]*\)/g,"").trim();return{n:t.split(/\s+/).length,l:t.length,q:t.includes("?"),g:/^\p{Lu}/u.test(t)}},
+fern=(a,b)=>{a=form(a);b=form(b);return 6*((a.n>1)!==(b.n>1))+2*Math.min(4,Math.abs(a.n-b.n))+5*Math.abs(Math.log(a.l/b.l))+4*(a.q!==b.q)+2*(a.g!==b.g)};
+// Paar = gleicher Text mit anderem Zusatz, z. B. „Gute Reise (zu einem Mann)“ und „(zu einer Frau)“. Es steht immer zusammen zur Wahl,
+// möglichst neben einem zweiten Paar, damit nicht auffällt, zu welchem Paar die Lösung gehört
+const stamm=t=>t.replace(/\s*\([^)]*\)/g,"").trim(),paar=(a,b)=>a!==b&&a.lv===b.lv&&a.d!==b.d&&stamm(a.d)===stamm(b.d),
+mannfrau=v=>/\(zu eine[mr] (Mann|Frau)\)|\(to a (man|woman)\)/.test(v.d);
+// n Antworten zu w, gemischt. f = Text, der auf den Knöpfen steht
+const wahl=(w,n,f)=>{const seen=new Set([f(w)]),inh=new Set([w.i]),neu=eindeutig(n),o=[w];neu(w);
+const nimm=v=>v&&o.length<n&&!seen.has(f(v))&&!inh.has(v.i)&&neu(v)&&(seen.add(f(v)),inh.add(v.i),o.push(v),true);
+const L=W.filter(v=>v.lv===w.lv&&v!==w).map(v=>[v,fern(f(w),f(v))+(v.c===w.c?0:3)+Math.random()*3]).sort((a,b)=>a[1]-b[1]);
+const P=L.map(x=>x[0]).filter(v=>paar(w,v));
+if([...P.filter(v=>mannfrau(v)&&mannfrau(w)),...P].some(nimm)){const p=L.find(([v,k])=>k<9&&!o.some(x=>stamm(x.d)===stamm(v.d))&&L.some(([u])=>paar(u,v)&&f(u)!==f(v)));if(p&&nimm(p[0]))L.some(([u])=>paar(u,p[0])&&nimm(u))}
+for(const[v]of L)nimm(v);return mix(o)};
+// dir = Frage auf Deutsch, Antworten auf Inguschisch. Quiz ohne den Zusatz, an wen es geht, Spiele und Stationen mit
+const qopts=(w,dir)=>wahl(w,4,dir?v=>v.i:v=>bare(v.d)),gopts=(w,n,dir)=>wahl(w,n,dir?v=>v.i:v=>v.d);
 // Nächste Frage der laufenden Runde
 function quiz(){const d=qr||qd,x=draw2(d);save();if(!x)return qchoose();
 const w=x.w,o=qopts(w,dir);
@@ -2364,7 +2380,6 @@ const gmove=(e,k,ms,o)=>calm()?null:e.animate(k,{duration:ms,easing:"cubic-bezie
 // Hat ein Thema zu wenige passende Wörter, nimmt das Spiel das ganze Niveau
 const gwords=ok=>{const p=pool().filter(ok);return p.length>=6?p:LW().filter(ok)};
 const gdraw=()=>{if(!gm.bag.length)gm.bag=mix(gm.words);return gm.bag.pop()};
-const gopts=(w,n)=>{const d=new Set([w.d]),i=new Set([w.i]),neu=eindeutig(n);neu(w);return mix([w,...[...mix(W.filter(v=>v.lv===w.lv&&v.c===w.c)),...mix(W.filter(v=>v.lv===w.lv))].filter(v=>!d.has(v.d)&&!i.has(v.i)&&neu(v)&&d.add(v.d)&&i.add(v.i)).slice(0,n-1)])};
 const gscreen=(sym,h,p,btn)=>{$("gtop").innerHTML="";$("gb").innerHTML=`<button type="button" class="btn wide" id="ggo">${btn}</button>`;$("gf").className="gf card";$("gf").innerHTML=`${sym}<p class="big">${h}</p>${p}`;$("gb").firstChild.onclick=gstart};
 // Belohnungen: S.bl = {st: Sterne, g: ungeöffnete Geschenke, has: freigeschaltet, an: gewählt je Platz}. S.sb = Zeiten und Fehler zum Best Score.
 // Sterne gibt es in jedem Spiel, ein Geschenk für jeden gebrochenen Best Score. Die Modelle dazu stehen in spiel3d (lauf.js, spiele.js, schau.js)
@@ -2594,7 +2609,7 @@ const turmEnde=()=>{lohn(Math.max(10,25-gm.miss*2));gend(en("Dein Turm steht!","
 async function turm(){const N=10;gm.words=gwords(w=>w.i.length<=24&&w.d.length<=34);gm.miss=0;let row=0;
 const W=await welt("Turm",()=>({landed:i=>ping(170+i*9,.035)}),turmFlach);if(!W)return;
 const hud=()=>W.hud(`<span>${en("Steine","Stones")} <b>${gm.n}</b> ${en("von","of")} ${N}</span><span class="gx">✗ <b>${gm.miss}</b></span>`);
-const next=()=>{const w=gdraw(),o=gopts(w,4),de=Math.random()<.5;W.ask(de?w.d:show(w.i),"",!de);
+const next=()=>{const w=gdraw(),de=Math.random()<.5,o=gopts(w,4,de);W.ask(de?w.d:show(w.i),"",!de);
 W.opts(o,v=>btn3(de?show(v.i):v.d),true,i=>{const ok=o[i]===w;tone(ok);W.mark(o,w,i);
 if(ok){gm.n++;row++;W.E.add();W.say(gm.n===N?en("Dein Turm steht!","Your tower stands!"):row>2?en(`${row} in Folge!`,`${row} in a row!`):pickw(),"good",gm.n===N?3:.9)}
 else{gm.miss++;row=0;if(gm.n)gm.n--;W.E.drop();W.say(`<b lang="inh">${show(w.i)}</b> = ${w.d}`,"bad",1.8)}hud();
@@ -2609,7 +2624,7 @@ const stone=k=>{const e=document.createElementNS(NS,"g"),t=188-(k+1)*15.300,b=t+
 e.innerHTML=k<N-1?`<path d="M${100-v} ${b} ${100-u} ${t}H${100+u}L${100+v} ${b}Z" fill="#f2d9c4"/><path d="M${100+v*.3} ${b} ${100+u*.3} ${t}H${100+u}L${100+v} ${b}Z" fill="#c99a86"/><path d="M${100-v} ${b}H${100+v}M${100-u*(k%2?.5:.15)} ${t}V${b}M${100+u*(k%2?.55:.7)} ${t}V${b}" stroke="#7c5a48" stroke-opacity=".45" fill="none"/>${k===0?`<path d="M94 ${b}v-11a5 5 0 0 1 10 0v11z" fill="#3a2418"/>`:k%3===0?`<path d="M96 ${t+3}h6v9h-6z" fill="#3a2418"/>`:""}`
 :`<path d="M76 ${b}h48l-4-7h-5l-3-7h-4l-3-7h-3l-2-9-2 9h-3l-3 7h-4l-3 7h-5z" fill="#d9b39c"/><path d="M100 ${b-30}l2 9h3l3 7h4l3 7h5l4 7h-24z" fill="#b98870"/>`;return e};
 const top=()=>{$("gtop").innerHTML=`<b>${en("Steine","Stones")}: ${gm.n} ${en("von","of")} ${N}</b><span>${en("Fehler","Mistakes")}: ${gm.miss}</span>`};
-const next=()=>{const w=gdraw(),o=gopts(w,4),de=Math.random()<.5;top();
+const next=()=>{const w=gdraw(),de=Math.random()<.5,o=gopts(w,4,de);top();
 $("gb").innerHTML=`<p class="gq" ${de?"":'lang="inh"'}>${de?w.d:show(w.i)}</p><div class="opts two" ${de?'lang="inh"':""}>${o.map(v=>`<button type="button">${de?show(v.i):v.d}</button>`).join("")}</div>`;
 [...$("gb").lastChild.children].forEach((b,i)=>b.onclick=()=>{const ok=o[i]===w;tone(ok);gmark(o,w,b);
 if(ok){const e=stone(gm.n++);g.append(e);gmove(e,{transform:["translateY(-90px)","translateY(0)","translateY(-5px)","translateY(0)"],offset:[0,.6,.8,1]},420,{easing:"ease-in"})}
@@ -2912,7 +2927,7 @@ const judge=(ok,sol)=>{if(g!==ex||g.lock)return;g.lock=true;tone(ok);$("xq").cla
 T1.querySelector(".xt").outerHTML=shead();const go=()=>{if(ex!==g)return;g.lock=false;if(!g.h||!g.q.length)send1();else sask()};
 if(ok)setTimeout(go,700);else{gmove(T1.querySelector(".life"),{transform:["scale(1.5)","none"]},300);$("xq").insertAdjacentHTML("beforeend",`<p class="hint">${en("Richtig ist","Correct answer")}</p><p class="big" style="font-size:24px" ${sol.inh?'lang="inh"':""}>${sol.t}</p>`);$("xa").querySelector(".acts")?.remove();$("xa").insertAdjacentHTML("beforeend",`<div class="acts"><button type="button" class="btn wide" id="xn">${en("Weiter","Next")}</button></div>`);$("xn").onclick=go}};
 const inh={inh:true,t:show(w.i)},same=t=>W.some(v=>v.lv===w.lv&&v.d===w.d&&nrm(v.i)===nrm(t));
-if(mode==="wahl"){const de=n>1&&Math.random()<.5,o=gopts(w,n>2||STEP[sk].boss?6:4);
+if(mode==="wahl"){const de=n>1&&Math.random()<.5,o=gopts(w,n>2||STEP[sk].boss?6:4,de);
 frame(`<p class="big" ${de?"":'lang="inh"'}>${de?w.d:show(w.i)}</p>`,`<div class="opts two" ${de?'lang="inh"':""}>${o.map(v=>`<button type="button">${de?show(v.i):v.d}</button>`).join("")}</div>`);
 const B=[...$("xa").firstChild.children];B.forEach((b,i)=>b.onclick=()=>{if(g.lock)return;B.forEach((e,j)=>{e.disabled=true;if(o[j]===w)e.className="ok";else if(j===i)e.className="no"});judge(o[i]===w,de?inh:{t:w.d})})}
 else if(mode==="schreib"){let t="";frame(`<p class="big">${w.d}</p><p class="xw" id="xw" lang="inh"></p>`,`<div class="keys">${KEYS()}</div><div class="acts"><button type="button" class="btn wide" id="xc" disabled>${en("Prüfen","Check")}</button></div>`);
